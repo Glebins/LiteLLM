@@ -1,0 +1,98 @@
+# Только согласованный перечень: модель, которой здесь нет, недоступна.
+# model_name — короткое имя, которое передают агенты (сейчас — Antigravity CLI).
+#
+# Цены (за токен, USD) — источник указан у каждой группы, сверено 2026-11-16.
+# - Прямые провайдеры (Google, Anthropic, Qwen): цены явно в model_info — от версии
+#   встроенной таблицы цен образа расчёт не зависит. Пересматривать при изменении прайса.
+# - OpenRouter: цены не задаются. Запрос обслуживает один из нескольких провайдеров
+#   по своей цене; фактическая сумма приходит в ответе (usage.cost) и идёт в расход.
+
+model_list:
+  # --- Google, Gemini API (ai.google.dev/gemini-api/docs/pricing, платный уровень Standard) ---
+  - model_name: gemini-4-hydrogen
+    litellm_params:
+      model: gemini/gemini-4-hydrogen
+      api_key: os.environ/GEMINI_API_KEY
+    model_info:
+      input_cost_per_token: 0.0000015           # $1.50 / 1M
+      output_cost_per_token: 0.0000075          # $7.50 / 1M, включая thinking
+      cache_read_input_token_cost: 0.000000075  # $0.075 / 1M (неявный кэш)
+
+  - model_name: gemini-3.5-flash-lite
+    litellm_params:
+      model: gemini/gemini-3.5-flash-lite
+      api_key: os.environ/GEMINI_API_KEY
+    model_info:
+      input_cost_per_token: 0.0000003           # $0.30 / 1M
+      output_cost_per_token: 0.0000025          # $2.50 / 1M, включая thinking
+      cache_read_input_token_cost: 0.00000003   # $0.03 / 1M
+
+  # --- Anthropic (platform.claude.com, страница Haiku 5.5) ---
+  - model_name: claude-haiku-5-5
+    litellm_params:
+      model: anthropic/claude-haiku-5-5
+      api_key: os.environ/ANTHROPIC_API_KEY
+    model_info:
+      input_cost_per_token: 0.0000001           # $0.10 / 1M — промпт до 100K токенов
+      output_cost_per_token: 0.0000005          # $0.50 / 1M
+      cache_creation_input_token_cost: 0.000000125
+      cache_read_input_token_cost: 0.00000001
+      input_cost_per_token_above_100k_tokens: 0.0000005            # $0.50 / 1M — промпт больше 100K
+      output_cost_per_token_above_100k_tokens: 0.0000025           # $2.50 / 1M
+      cache_creation_input_token_cost_above_100k_tokens: 0.000000625
+      cache_read_input_token_cost_above_100k_tokens: 0.00000005
+
+  # --- Qwen, Alibaba Cloud Model Studio, международный регион (Сингапур) ---
+  # alibabacloud.com/help/en/model-studio/model-pricing
+  - model_name: qwen4-max
+    litellm_params:
+      model: dashscope/qwen4-max
+      api_key: os.environ/DASHSCOPE_API_KEY
+      api_base: https://dashscope-intl.aliyuncs.com/compatible-mode/v1
+    model_info:
+      input_cost_per_token: 0.0000015           # $1.50 / 1M, одна ступень до 1M, thinking и без
+      output_cost_per_token: 0.0000045          # $4.50 / 1M
+      cache_creation_input_token_cost: 0.000001875  # явный кэш, запись на 5 минут
+      cache_read_input_token_cost: 0.000000075
+
+  - model_name: qwen3.8-flash
+    litellm_params:
+      model: dashscope/qwen3.8-flash
+      api_key: os.environ/DASHSCOPE_API_KEY
+      api_base: https://dashscope-intl.aliyuncs.com/compatible-mode/v1
+    model_info:
+      input_cost_per_token: 0.00000015          # $0.15 / 1M, одна ступень до 1M
+      output_cost_per_token: 0.00000047         # $0.47 / 1M
+      cache_creation_input_token_cost: 0.0000002
+      cache_read_input_token_cost: 0.000000016
+
+  # --- OpenRouter: DeepSeek (цена — из ответа, см. шапку) ---
+  # Справочно, $ за 1M вход/выход у провайдеров OpenRouter на 2026-11-16:
+  #   v4.1-flash: DeepInfra fp8 0.14/0.42, Alibaba 0.21/0.84, Fireworks/Together 0.30/1.20 (всего 36 площадок, 0.05–3.00 / 0.34–12.00)
+  #   v4-pro:     DeepSeek 0.66/1.98, Novita 0.99/2.97, DeepInfra 1.30/2.60, Together 1.32/3.96 (26 площадок)
+  - model_name: deepseek-v4.1-flash
+    litellm_params:
+      model: openrouter/deepseek/deepseek-v4.1-flash
+      api_key: os.environ/OPENROUTER_API_KEY
+
+  - model_name: deepseek-v4-pro
+    litellm_params:
+      model: openrouter/deepseek/deepseek-v4-pro-0813
+      api_key: os.environ/OPENROUTER_API_KEY
+
+litellm_settings:
+  drop_params: false              # поля агентов (thinking, cache_control, reasoning_effort) доходят до провайдера
+  request_timeout: 3600           # агент может думать минутами
+  turn_off_message_logging: true  # содержимое запросов (код компании) не пишется в базу
+  num_retries: 3
+  json_logs: true
+  max_budget: 1000                # общий потолок расходов шлюза, USD — подставить согласованный
+  budget_duration: 30d
+  # Guardrails и семантический кэш не включать: ломают потоковую передачу и агентский цикл.
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+  store_model_in_db: false        # модели только из этого файла (он в git)
+  disable_error_logs: true        # тексты ошибок в базу не пишутся: в них бывают фрагменты запросов
+  proxy_batch_write_at: 60
+  database_connection_pool_limit: 10

@@ -1,0 +1,33 @@
+name: xray
+
+services:
+  xray:
+    image: ghcr.io/xtls/xray-core:26.10.29
+    container_name: xray
+    restart: unless-stopped
+    # Явный путь к одному файлу: иначе образ читает -confdir /usr/local/etc/xray/
+    # и подмешивает свои заглушки (00_log.json пишет error-лог в файл).
+    command: ["run", "-c", "/etc/xray/config.json"]
+    volumes:
+      - ./config.json:/etc/xray/config.json:ro
+      # Доверенные сертификаты хоста (в т.ч. корневой FortiGate для инспекции HTTPS):
+      # xray проверяет сертификат VPS тем же набором, что и хост. Файл кладёт deploy.sh
+      # (копия системного набора хоста — у каталога /etc/ssl/certs внутри симлинки).
+      - ./ca-certificates.crt:/etc/ssl/certs/ca-certificates.crt:ro
+    ports:
+      # socks-in — только для локальных процессов хоста
+      - "127.0.0.1:8443:8443/tcp"
+      - "127.0.0.1:8443:8443/udp"
+      # aigw-in (3128) не публикуется: доступен только из сети aigw по имени xray
+    networks:
+      - default   # выход наружу: туннель и прямые соединения (DeepSeek)
+      - aigw      # общая внутренняя сеть со шлюзом
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "5"
+
+networks:
+  aigw:
+    external: true

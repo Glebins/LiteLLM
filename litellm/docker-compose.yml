@@ -1,0 +1,72 @@
+name: litellm
+
+services:
+  litellm:
+    # Стабильный релиз (не latest / main-* / -rc). Пока закреплён только тегом, без digest:
+    # тег могут перевыпустить. Digest — в итоге deploy.sh; закрепить: <тег>@sha256:<digest>.
+    image: ghcr.io/berriai/litellm:v1.109.1
+    container_name: litellm
+    restart: unless-stopped
+    command: ["--config", "/app/config.yaml", "--port", "4000"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://litellm:${POSTGRES_PASSWORD}@litellm-db:5432/litellm
+    volumes:
+      - ./config.yaml:/app/config.yaml:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - aigw          # только внутренняя сеть: выход наружу лишь через xray:3128
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4000/health/liveliness', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    logging: &logging
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "5"
+
+  db:
+    image: postgres:16
+    container_name: litellm-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: litellm
+      POSTGRES_USER: litellm
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      # Каталог создаётся при первом запуске, владельца (uid 999) выставляет сам образ.
+      # Резервная копия — pg_dump; копировать файлы работающей базы нельзя.
+      - ./data/postgres:/var/lib/postgresql/data
+    networks:
+      - aigw
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U litellm -d litellm"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging: *logging
+
+  # Публикует порт LiteLLM на хост для nginx: контейнеру только во внутренней
+  # сети Docker порты не пробрасывает. Голый TCP, без буферизации.
+  litellm-port:
+    image: alpine/socat:latest
+    container_name: litellm-port
+    restart: unless-stopped
+    command: ["TCP-LISTEN:4000,fork,reuseaddr", "TCP:litellm:4000"]
+    ports:
+      - "127.0.0.1:4000:4000"
+    networks:
+      - default
+      - aigw
+    depends_on:
+      - litellm
+    logging: *logging
+
+networks:
+  aigw:
+    external: true

@@ -1,0 +1,60 @@
+{
+  "log": { "loglevel": "warning", "dnsLog": false },
+  "inbounds": [
+    {
+      "tag": "socks-in",
+      "listen": "0.0.0.0", "port": 8443, "protocol": "socks", "settings": { "udp": true },
+      "sniffing": { "enabled": true, "destOverride": ["http", "tls"], "routeOnly": true }
+    },
+    {
+      "tag": "aigw-in",
+      "listen": "0.0.0.0", "port": 3128, "protocol": "http", "settings": {},
+      "sniffing": { "enabled": true, "destOverride": ["http", "tls"], "routeOnly": false }
+    }
+  ],
+  "outbounds": [
+    {
+      "tag": "proxy",
+      "protocol": "vless",
+      "settings": {
+        "vnext": [{
+          "address": "<SERVER>",
+          "port": 443,
+          "users": [{ "id": "<ID>", "encryption": "none" }]
+        }]
+      },
+      "streamSettings": {
+        "network": "xhttp",
+        "security": "tls",
+        "tlsSettings": { "serverName": "<SERVER>", "fingerprint": "chrome", "alpn": ["h2"] },
+        "xhttpSettings": {
+          "path": "<PATH>",
+          "mode": "stream-up",
+          "uplinkHTTPMethod": "POST",
+          "xPaddingBytes": "100-1000",
+          "xPaddingObfsMode": true,
+          "xPaddingPlacement": "header",
+          "xPaddingHeader": "X-Pad",
+          "xPaddingKey": "x_padding",
+          "xPaddingMethod": "repeat-x"
+        }
+      }
+    },
+    { "tag": "direct", "protocol": "freedom", "streamSettings": { "sockopt": { "domainStrategy": "UseIPv4" } } },
+    { "tag": "block", "protocol": "blackhole" }
+  ],
+  "routing": {
+    "domainStrategy": "AsIs",
+    "rules": [
+      { "inboundTag": ["aigw-in"], "domain": ["domain:anthropic.com", "domain:openai.com", "domain:openrouter.ai", "full:generativelanguage.googleapis.com", "full:dashscope-intl.aliyuncs.com"], "outboundTag": "proxy" },
+      { "inboundTag": ["aigw-in"], "domain": ["domain:deepseek.com"], "outboundTag": "direct" },
+      { "inboundTag": ["aigw-in"], "outboundTag": "block" },
+
+      { "inboundTag": ["socks-in"], "domain": ["domain:anthropic.com", "domain:openai.com", "full:ifconfig.co"], "outboundTag": "proxy" },
+      { "inboundTag": ["socks-in"], "outboundTag": "block" }
+    ]
+  },
+  "policy": {
+    "levels": { "0": { "connIdle": 3600 } }
+  }
+}
